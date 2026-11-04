@@ -26,7 +26,7 @@ cmd!(
                 value.clone()
             };
 
-            response.push_str(&format!("*•* `{}`\n  ↳ _{}_\n", key, display_val));
+            response.push_str(&format!("* `{}`\n  -> _{}_\n", key, display_val));
 
 
         }

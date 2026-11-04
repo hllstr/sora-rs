@@ -14,7 +14,7 @@ cmd!(
 );
 
 async fn ping(ctx: Context<'_>) -> anyhow::Result<()> {
-    let server_wangsaf = "g.whatsapp.net:443";
+    let server_whatsapp = "g.whatsapp.net:443";
     let count = ctx
         .args
         .first()
@@ -22,7 +22,7 @@ async fn ping(ctx: Context<'_>) -> anyhow::Result<()> {
         .unwrap_or(1);
 
     let net_start = Instant::now();
-    TcpStream::connect(server_wangsaf).await.ok();
+    TcpStream::connect(server_whatsapp).await.ok();
     let latency = net_start.elapsed();
 
     let msg = ctx

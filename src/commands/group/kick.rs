@@ -5,7 +5,7 @@ use whatsapp_rust::Jid;
 cmd!(
     Kick,
     name: "kick",
-    aliases: ["dor"],
+    aliases: [],
     category: "group",
     access: { admin_only: true },
     execute: |ctx| {

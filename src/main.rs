@@ -11,8 +11,8 @@ compile_error!(
     not(feature = "profiling")
 ))]
 #[unsafe(no_mangle)]
-pub static malloc_conf: [u8; 73] =
-    *b"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000,narenas:1\0";
+pub static malloc_conf: [u8; 63] =
+    *b"background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:1000\0";
 
 #[cfg(all(
     feature = "stable",
@@ -30,15 +30,7 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: dhat::Alloc = dhat::Alloc;
 
-#[macro_use]
-mod macros;
-mod client;
-mod commands;
-mod config;
-mod handler;
-mod logger;
-mod state;
-mod utils;
+use sora_on_rust::{client, config, logger, state};
 
 use colored::*;
 use std::env;

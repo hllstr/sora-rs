@@ -12,7 +12,7 @@ cmd!(
         let mentions: Vec<String> = info.participants.iter().map(|jid| jid.to_string()).collect();
 
         let text = if ctx.body.is_empty() {
-            "📢".to_string()
+            "[TAGALL]".to_string()
         } else {
             ctx.body.to_string()
         };

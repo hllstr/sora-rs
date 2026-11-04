@@ -17,7 +17,7 @@ pub struct Context<'a> {
     pub info: &'a MessageInfo,
     pub state: Arc<AppState>,
     pub body: &'a str,
-    pub args: &'a Vec<&'a str>,
+    pub args: &'a [&'a str],
 }
 
 impl<'a> Context<'a> {
@@ -79,6 +79,9 @@ pub trait Command: Send + Sync {
     fn category(&self) -> &str;
     fn access(&self) -> AccessControl {
         AccessControl::default()
+    }
+    fn is_heavy(&self) -> bool {
+        self.category() == "downloader" || self.name() == "exec"
     }
     async fn intercept(&self, _ctx: Context<'_>) -> anyhow::Result<bool> {
         Ok(false)

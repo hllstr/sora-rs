@@ -1,5 +1,5 @@
-use crate::{cmd, commands::cmd::Context};
 use crate::utils::MessageExt;
+use crate::{cmd, commands::cmd::Context};
 
 cmd!(
     Translate,
@@ -13,13 +13,16 @@ cmd!(
 
 async fn translate_text(ctx: Context<'_>) -> anyhow::Result<()> {
     if ctx.args.is_empty() {
-        ctx.reply("Format: .translate <kode_bahasa> <teks>\nContoh: .translate en Selamat pagi\n\nBisa juga reply pesan lalu ketik: .translate <kode_bahasa>").await?;
+        ctx.reply("Format: .translate <language_code> <text>\nExample: .translate en Good morning\n\nYou can also reply to a message and type: .translate <language_code>").await?;
         return Ok(());
     }
 
     let target_lang = ctx.args[0].to_lowercase();
 
-    let quoted_text = ctx.msg.extended_text_message.as_option()
+    let quoted_text = ctx
+        .msg
+        .extended_text_message
+        .as_option()
         .and_then(|ext| ext.context_info.as_option())
         .and_then(|ci| ci.quoted_message.as_option())
         .and_then(|q| q.text_content())
@@ -30,18 +33,21 @@ async fn translate_text(ctx: Context<'_>) -> anyhow::Result<()> {
     } else if ctx.args.len() > 1 {
         ctx.args[1..].join(" ")
     } else {
-        ctx.reply("Tidak ada teks untuk diterjemahkan. Reply sebuah pesan atau sertakan teksnya.").await?;
+        ctx.reply("No text provided to translate. Reply to a message or provide text directly.")
+            .await?;
         return Ok(());
     };
 
     if text.trim().is_empty() {
-        ctx.reply("Tidak ada teks untuk diterjemahkan.").await?;
+        ctx.reply("No text provided to translate.").await?;
         return Ok(());
     }
 
     ctx.react("🕒").await?;
 
-    let response = ctx.state.http_client
+    let response = ctx
+        .state
+        .http_client
         .get("https://translate.googleapis.com/translate_a/single")
         .query(&[
             ("client", "gtx"),
@@ -57,13 +63,18 @@ async fn translate_text(ctx: Context<'_>) -> anyhow::Result<()> {
         Ok(res) => res,
         Err(e) => {
             crate::logger::error("translate", format!("request failed: {}", e));
-            ctx.reply("Gagal menghubungi layanan terjemahan.").await?;
+            ctx.reply("Failed to connect to the translation service.")
+                .await?;
             return Ok(());
         }
     };
 
     if !response.status().is_success() {
-        ctx.reply(&format!("Layanan terjemahan mengembalikan status {}.", response.status())).await?;
+        ctx.reply(&format!(
+            "Translation service returned status {}.",
+            response.status()
+        ))
+        .await?;
         return Ok(());
     }
 
@@ -71,7 +82,7 @@ async fn translate_text(ctx: Context<'_>) -> anyhow::Result<()> {
         Ok(json) => json,
         Err(e) => {
             crate::logger::error("translate", format!("failed to parse response: {}", e));
-            ctx.reply("Gagal membaca hasil terjemahan.").await?;
+            ctx.reply("Failed to parse translation response.").await?;
             return Ok(());
         }
     };
@@ -88,22 +99,20 @@ async fn translate_text(ctx: Context<'_>) -> anyhow::Result<()> {
         })
         .unwrap_or_default();
 
-    let detected_lang = body
-        .get(2)
-        .and_then(|lang| lang.as_str())
-        .unwrap_or("?");
+    let detected_lang = body.get(2).and_then(|lang| lang.as_str()).unwrap_or("?");
 
     if translated.trim().is_empty() {
-        ctx.reply("Tidak dapat menerjemahkan teks tersebut.").await?;
+        ctx.reply("Failed to translate the text.").await?;
         return Ok(());
     }
 
     ctx.reply(&format!(
-        "🌐 *{}* → *{}*\n\n{}",
+        "[TR] *{}* -> *{}*\n\n{}",
         detected_lang.to_uppercase(),
         target_lang.to_uppercase(),
         translated
-    )).await?;
+    ))
+    .await?;
 
     Ok(())
 }

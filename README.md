@@ -5,7 +5,7 @@ A Simple, Lightweight and Fast WhatsApp Bot Written on rust.
     you need rust nightly toolchain to build this project
 
     to add your bot number
-    $ echo PHONE_NOMBER=628xxxx > .env
+    $ echo PHONE_NUMBER=628xxxx > .env
 
     to add your main/sec acc as superuser
     $ echo SUPERUSER=628xxx >> .env
@@ -23,4 +23,4 @@ A Simple, Lightweight and Fast WhatsApp Bot Written on rust.
   
 ## Acknowledgemnt
 - [whatsapp-rust](https://githuh.com/oxidezap/whatsapp-rust) awesome whatsapp web client api built in rust 
-- [sora](https://githuh.com/hllstr/sora) my dead project as inspiration😂
+- [sora](https://githuh.com/hllstr/sora) my dead project as inspiration

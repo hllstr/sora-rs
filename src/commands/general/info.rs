@@ -160,6 +160,8 @@ cmd!(
         let system_uptime_secs = get_system_uptime();
         let system_uptime = format_duration(system_uptime_secs);
 
+        let store_usage = ctx.state.store.disk_usage().await.unwrap_or_default();
+
         let response = format!(
 "```INFORMATION
 -----------
@@ -176,7 +178,14 @@ STATE
 Current Mode: {:?}
 Active Prefix: {:?}
 Warmup Mode: {:?}
+Store Enabled: {}
 Runtime: {}
+
+STORE
+-----
+Messages File: {} ({} messages)
+Media Cache: {} files ({})
+Total Store Usage: {}
 
 SYSTEM
 ------
@@ -210,7 +219,13 @@ Active Threads: {}
             ctx.state.get_mode(),
             ctx.state.get_prefixes(),
             ctx.state.get_warmup(),
+            ctx.state.get_store(),
             runtime,
+            store_usage.format_messages_size(),
+            store_usage.messages_count,
+            store_usage.media_files_count,
+            store_usage.format_media_size(),
+            store_usage.format_total_size(),
             get_os_name(),
             cpu_brand,
             physical_cores,
@@ -231,3 +246,26 @@ Active Threads: {}
         ctx.reply(&response).await?;
     }
 );
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_format_kb_to_mb() {
+        assert_eq!(format_kb_to_mb("1048576 kB".to_string()), "1024MB");
+        assert_eq!(format_kb_to_mb("2048 kB".to_string()), "2MB");
+        assert_eq!(format_kb_to_mb("0 kB".to_string()), "0MB");
+        assert_eq!(format_kb_to_mb("".to_string()), "0MB");
+        assert_eq!(format_kb_to_mb("invalid".to_string()), "0MB");
+    }
+
+    #[test]
+    fn test_format_duration() {
+        assert_eq!(format_duration(0), "00h 00m 00s");
+        assert_eq!(format_duration(59), "00h 00m 59s");
+        assert_eq!(format_duration(65), "00h 01m 05s");
+        assert_eq!(format_duration(3665), "01h 01m 05s");
+        assert_eq!(format_duration(90065), "1d 01h 01m 05s");
+    }
+}

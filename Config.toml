@@ -5,6 +5,10 @@ mode = "self" #self, public
 warmup = "normal" #off, normal
 autoread = "off" #off, all, dm, group
 pairing = "code" #qr, code
-show_online = true
+show_online = false
+store = true # true, false
+antidelete_target = "owner" # owner, chat, or phone number (e.g. 628xxx)
+antiviewonce_target = "owner" # owner, chat, or phone number (e.g. 628xxx)
+auto_rvo = true # true, false
 wa_log_level = "off"
-debug_dump = false # true = print every inbound message to console (costly, dev only)
+debug_dump = true # true = print every inbound message to console (costly, dev only)

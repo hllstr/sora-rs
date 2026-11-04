@@ -231,3 +231,20 @@ async fn play_audio(ctx: Context<'_>) -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_cache_key_deterministic_and_format() {
+        let key1 = cache_key("Alan Walker - Faded");
+        let key2 = cache_key("Alan Walker - Faded");
+        let key3 = cache_key("Different Song");
+
+        assert_eq!(key1, key2);
+        assert_ne!(key1, key3);
+        assert_eq!(key1.len(), 16);
+        assert!(key1.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+}

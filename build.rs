@@ -39,7 +39,7 @@ fn generate_mod_content(path: &Path) -> String {
         if path.is_dir() {
             let inner_content = generate_mod_content(&path);
             if !inner_content.trim().is_empty() {
-                let indented = inner_content.replace("\n", "\n    ");
+                let indented = inner_content.trim_end().replace("\n", "\n    ");
                 lines.push(format!("pub mod {} {{\n    {}\n}}", file_name, indented));
             }
         } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
@@ -51,5 +51,9 @@ fn generate_mod_content(path: &Path) -> String {
         }
     }
 
-    lines.join("\n")
+    let mut out = lines.join("\n");
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out
 }

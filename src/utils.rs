@@ -1,13 +1,16 @@
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use tokio::io::AsyncWriteExt;
 use tokio::process::Command;
+use tokio::sync::Semaphore;
 use whatsapp_rust::Jid;
 use whatsapp_rust::client::Client;
 use whatsapp_rust::waproto::whatsapp as wa;
 use whatsapp_rust::waproto::whatsapp::Message;
 
 use crate::state::AppState;
+
+pub static EXTERNAL_CLI_CONCURRENCY: LazyLock<Semaphore> = LazyLock::new(|| Semaphore::new(8));
 
 pub trait MessageExt {
     fn get_expiration_timer(&self) -> Option<u32>;
@@ -71,14 +74,47 @@ impl MessageExt for Message {
     }
 }
 
-pub fn extract_type_only(msg: &Message) -> String {
-    let debug_str = format!("{:?}", msg);
-    debug_str
-        .split(": Some(")
-        .next()
-        .and_then(|s| s.split_whitespace().last())
-        .unwrap_or("unknown")
-        .to_string()
+pub fn extract_type_only(msg: &Message) -> &'static str {
+    let base = whatsapp_rust::wacore::proto_helpers::MessageExt::get_base_message(msg);
+    if base.conversation.is_some() {
+        "conversation"
+    } else if base.extended_text_message.as_option().is_some() {
+        "extended_text"
+    } else if base.image_message.as_option().is_some() {
+        "image"
+    } else if base.video_message.as_option().is_some() {
+        "video"
+    } else if base.audio_message.as_option().is_some() {
+        "audio"
+    } else if base.document_message.as_option().is_some()
+        || base.document_with_caption_message.as_option().is_some()
+    {
+        "document"
+    } else if base.sticker_message.as_option().is_some() {
+        "sticker"
+    } else if base.reaction_message.as_option().is_some()
+        || msg.reaction_message.as_option().is_some()
+    {
+        "reaction"
+    } else if base.protocol_message.as_option().is_some()
+        || msg.protocol_message.as_option().is_some()
+    {
+        "protocol"
+    } else if base.contact_message.as_option().is_some()
+        || base.contacts_array_message.as_option().is_some()
+    {
+        "contact"
+    } else if base.location_message.as_option().is_some()
+        || base.live_location_message.as_option().is_some()
+    {
+        "location"
+    } else if base.poll_creation_message.as_option().is_some()
+        || base.poll_creation_message_v3.as_option().is_some()
+    {
+        "poll"
+    } else {
+        "unknown"
+    }
 }
 
 pub fn extract_context(msg: &Message) -> Option<&whatsapp_rust::waproto::whatsapp::ContextInfo> {
@@ -110,6 +146,20 @@ pub fn extract_context(msg: &Message) -> Option<&whatsapp_rust::waproto::whatsap
     {
         return Some(ctx);
     }
+    if let Some(ctx) = msg
+        .audio_message
+        .as_option()
+        .and_then(|m| m.context_info.as_option())
+    {
+        return Some(ctx);
+    }
+    if let Some(ctx) = msg
+        .document_message
+        .as_option()
+        .and_then(|m| m.context_info.as_option())
+    {
+        return Some(ctx);
+    }
     None
 }
 
@@ -128,6 +178,7 @@ pub async fn get_media_bytes(state: Arc<AppState>, data: Vec<u8>) -> anyhow::Res
 }
 
 pub async fn generate_video_thumbnail(video_bytes: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let _permit = EXTERNAL_CLI_CONCURRENCY.acquire().await?;
     let data = Arc::new(video_bytes.to_vec());
 
     let mut child = Command::new("ffmpeg")
@@ -196,4 +247,73 @@ pub async fn send_warmup(
 
     client.send_message(chat_jid, warmup_msg).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_text_content_conversation() {
+        let msg = Message {
+            conversation: Some("Hello World".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(msg.text_content(), Some(&"Hello World".to_string()));
+    }
+
+    #[test]
+    fn test_text_content_extended_text() {
+        let msg = Message {
+            extended_text_message: whatsapp_rust::buffa::MessageField::some(
+                wa::message::ExtendedTextMessage {
+                    text: Some("Extended Hello".to_string()),
+                    ..Default::default()
+                },
+            ),
+            ..Default::default()
+        };
+        assert_eq!(msg.text_content(), Some(&"Extended Hello".to_string()));
+    }
+
+    #[test]
+    fn test_text_content_image_caption() {
+        let msg = Message {
+            image_message: whatsapp_rust::buffa::MessageField::some(wa::message::ImageMessage {
+                caption: Some("Look at this picture".to_string()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            msg.text_content(),
+            Some(&"Look at this picture".to_string())
+        );
+    }
+
+    #[test]
+    fn test_text_content_empty() {
+        let msg = Message::default();
+        assert_eq!(msg.text_content(), None);
+    }
+
+    #[test]
+    fn test_get_expiration_timer() {
+        let msg_conv = Message {
+            conversation: Some("hi".to_string()),
+            ..Default::default()
+        };
+        assert_eq!(msg_conv.get_expiration_timer(), Some(0));
+
+        let msg_ephemeral = Message {
+            protocol_message: whatsapp_rust::buffa::MessageField::some(
+                wa::message::ProtocolMessage {
+                    ephemeral_expiration: Some(86400),
+                    ..Default::default()
+                },
+            ),
+            ..Default::default()
+        };
+        assert_eq!(msg_ephemeral.get_expiration_timer(), Some(86400));
+    }
 }
