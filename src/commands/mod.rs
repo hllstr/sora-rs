@@ -29,6 +29,7 @@ pub mod tools {
     pub mod debug;
     pub mod find;
     pub mod listblock;
+    pub mod resend;
     pub mod rvo;
     pub mod translate;
     pub mod unblock;

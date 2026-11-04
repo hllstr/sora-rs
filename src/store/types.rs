@@ -265,14 +265,8 @@ impl StoredMessage {
             expiration: ctx.expiration,
         });
 
-        let has_structured_content =
-            text.is_some() || media.is_some() || protocol.is_some() || reaction.is_some();
-        let raw_payload = if view_once == Some(true) || !has_structured_content {
-            let raw_bytes = msg.encode_to_vec();
-            Some(BASE64_STANDARD.encode(&raw_bytes))
-        } else {
-            None
-        };
+        let raw_bytes = msg.encode_to_vec();
+        let raw_payload = Some(BASE64_STANDARD.encode(&raw_bytes));
 
         Self {
             id,

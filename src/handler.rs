@@ -1139,6 +1139,342 @@ pub async fn send_retrieved_message(
     Ok(())
 }
 
+pub async fn resend_exact_message(
+    client: &Arc<Client>,
+    destination: &Jid,
+    stored: &StoredMessage,
+    expiration: u32,
+) -> anyhow::Result<()> {
+    use whatsapp_rust::buffa::Message as _;
+    use whatsapp_rust::waproto::whatsapp as wa;
+
+    // 1. If stored message has media, prioritize uploading from local disk cache if available
+    if let Some(media) = &stored.media {
+        let resolved_local_path = if let Some(path) = &media.local_path
+            && tokio::fs::metadata(path).await.is_ok()
+        {
+            Some(path.clone())
+        } else {
+            let mut found = None;
+            for ext in [
+                "jpg", "jpeg", "png", "webp", "mp4", "ogg", "mp3", "m4a", "pdf", "bin",
+            ] {
+                let p = format!("database/store/media/{}.{}", stored.id, ext);
+                if std::path::Path::new(&p).exists() {
+                    found = Some(p);
+                    break;
+                }
+            }
+            found
+        };
+
+        if let Some(path) = resolved_local_path {
+            let bytes = tokio::fs::read(&path).await?;
+            let mime = media.mimetype.as_deref().unwrap_or("");
+            let original_caption = media.caption.clone();
+
+            // Check if raw protobuf payload is available to preserve all exact flags & metadata
+            if let Some(raw) = &stored.raw_payload
+                && let Ok(raw_bytes) = BASE64_STANDARD.decode(raw)
+                && let Ok(proto_msg) = Message::decode_from_slice(&raw_bytes)
+            {
+                let mut base = proto_msg.get_base_message().clone();
+                let mut uploaded_and_sent = false;
+
+                if base.image_message.as_option().is_some() {
+                    let upload = client
+                        .upload(bytes.clone(), MediaType::Image, UploadOptions::default())
+                        .await?;
+                    if let Some(img) = base.image_message.as_option_mut() {
+                        img.url = Some(upload.url);
+                        img.direct_path = Some(upload.direct_path);
+                        img.media_key = Some(upload.media_key.to_vec());
+                        img.file_sha256 = Some(upload.file_sha256.to_vec());
+                        img.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+                        img.file_length = Some(upload.file_length);
+                        img.media_key_timestamp = Some(upload.media_key_timestamp);
+                        img.view_once = Some(false);
+                        if expiration > 0 {
+                            img.context_info.get_or_insert_default().expiration = Some(expiration);
+                        }
+                        client.send_message(destination.clone(), base.clone()).await?;
+                        uploaded_and_sent = true;
+                    }
+                } else if base.video_message.as_option().is_some() {
+                    let upload = client
+                        .upload(bytes.clone(), MediaType::Video, UploadOptions::default())
+                        .await?;
+                    if let Some(vid) = base.video_message.as_option_mut() {
+                        vid.url = Some(upload.url);
+                        vid.direct_path = Some(upload.direct_path);
+                        vid.media_key = Some(upload.media_key.to_vec());
+                        vid.file_sha256 = Some(upload.file_sha256.to_vec());
+                        vid.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+                        vid.file_length = Some(upload.file_length);
+                        vid.media_key_timestamp = Some(upload.media_key_timestamp);
+                        vid.streaming_sidecar = upload.streaming_sidecar;
+                        vid.view_once = Some(false);
+                        if expiration > 0 {
+                            vid.context_info.get_or_insert_default().expiration = Some(expiration);
+                        }
+                        client.send_message(destination.clone(), base.clone()).await?;
+                        uploaded_and_sent = true;
+                    }
+                } else if base.audio_message.as_option().is_some() {
+                    let upload = client
+                        .upload(bytes.clone(), MediaType::Audio, UploadOptions::default())
+                        .await?;
+                    if let Some(aud) = base.audio_message.as_option_mut() {
+                        aud.url = Some(upload.url);
+                        aud.direct_path = Some(upload.direct_path);
+                        aud.media_key = Some(upload.media_key.to_vec());
+                        aud.file_sha256 = Some(upload.file_sha256.to_vec());
+                        aud.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+                        aud.file_length = Some(upload.file_length);
+                        aud.media_key_timestamp = Some(upload.media_key_timestamp);
+                        aud.streaming_sidecar = upload.streaming_sidecar;
+                        aud.view_once = Some(false);
+                        if expiration > 0 {
+                            aud.context_info.get_or_insert_default().expiration = Some(expiration);
+                        }
+                        client.send_message(destination.clone(), base.clone()).await?;
+                        uploaded_and_sent = true;
+                    }
+                } else if base.sticker_message.as_option().is_some() {
+                    let upload = client
+                        .upload(bytes.clone(), MediaType::Sticker, UploadOptions::default())
+                        .await?;
+                    if let Some(stk) = base.sticker_message.as_option_mut() {
+                        stk.url = Some(upload.url);
+                        stk.direct_path = Some(upload.direct_path);
+                        stk.media_key = Some(upload.media_key.to_vec());
+                        stk.file_sha256 = Some(upload.file_sha256.to_vec());
+                        stk.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+                        stk.file_length = Some(upload.file_length);
+                        if expiration > 0 {
+                            stk.context_info.get_or_insert_default().expiration = Some(expiration);
+                        }
+                        client.send_message(destination.clone(), base.clone()).await?;
+                        uploaded_and_sent = true;
+                    }
+                } else if base.document_message.as_option().is_some() {
+                    let upload = client
+                        .upload(bytes.clone(), MediaType::Document, UploadOptions::default())
+                        .await?;
+                    if let Some(doc) = base.document_message.as_option_mut() {
+                        doc.url = Some(upload.url);
+                        doc.direct_path = Some(upload.direct_path);
+                        doc.media_key = Some(upload.media_key.to_vec());
+                        doc.file_sha256 = Some(upload.file_sha256.to_vec());
+                        doc.file_enc_sha256 = Some(upload.file_enc_sha256.to_vec());
+                        doc.file_length = Some(upload.file_length);
+                        doc.media_key_timestamp = Some(upload.media_key_timestamp);
+                        if expiration > 0 {
+                            doc.context_info.get_or_insert_default().expiration = Some(expiration);
+                        }
+                        client.send_message(destination.clone(), base.clone()).await?;
+                        uploaded_and_sent = true;
+                    }
+                }
+
+                if uploaded_and_sent {
+                    return Ok(());
+                }
+            }
+
+            // Fallback for media without raw_payload: build message directly
+            if mime.starts_with("image") {
+                let upload = client
+                    .upload(bytes, MediaType::Image, UploadOptions::default())
+                    .await?;
+                let mut opts = whatsapp_rust::media::ImageOptions {
+                    mimetype: Some(mime.to_string()),
+                    caption: original_caption,
+                    ..Default::default()
+                };
+                if expiration > 0 {
+                    let ci = wa::ContextInfo {
+                        expiration: Some(expiration),
+                        ..Default::default()
+                    };
+                    opts.context_info = Some(Box::new(ci));
+                }
+                let msg = whatsapp_rust::media::image_message(upload, opts);
+                client.send_message(destination.clone(), msg).await?;
+                return Ok(());
+            } else if mime.starts_with("video") {
+                let upload = client
+                    .upload(bytes, MediaType::Video, UploadOptions::default())
+                    .await?;
+                let mut opts = whatsapp_rust::media::VideoOptions {
+                    mimetype: Some(mime.to_string()),
+                    caption: original_caption,
+                    duration_seconds: media.seconds,
+                    ..Default::default()
+                };
+                if expiration > 0 {
+                    let ci = wa::ContextInfo {
+                        expiration: Some(expiration),
+                        ..Default::default()
+                    };
+                    opts.context_info = Some(Box::new(ci));
+                }
+                let msg = whatsapp_rust::media::video_message(upload, opts);
+                client.send_message(destination.clone(), msg).await?;
+                return Ok(());
+            } else if mime.starts_with("audio") {
+                let upload = client
+                    .upload(bytes, MediaType::Audio, UploadOptions::default())
+                    .await?;
+                let mut opts = whatsapp_rust::media::AudioOptions {
+                    mimetype: Some(mime.to_string()),
+                    duration_seconds: media.seconds,
+                    ptt: Some(true),
+                    ..Default::default()
+                };
+                if expiration > 0 {
+                    let ci = wa::ContextInfo {
+                        expiration: Some(expiration),
+                        ..Default::default()
+                    };
+                    opts.context_info = Some(Box::new(ci));
+                }
+                let msg = whatsapp_rust::media::audio_message(upload, opts);
+                client.send_message(destination.clone(), msg).await?;
+                return Ok(());
+            } else if mime.contains("webp") || stored.message_type == "sticker" {
+                let upload = client
+                    .upload(bytes, MediaType::Sticker, UploadOptions::default())
+                    .await?;
+                let ci = wa::ContextInfo {
+                    expiration: if expiration > 0 { Some(expiration) } else { None },
+                    ..Default::default()
+                };
+                let msg = Message {
+                    sticker_message: whatsapp_rust::buffa::MessageField::some(
+                        wa::message::StickerMessage {
+                            url: Some(upload.url),
+                            direct_path: Some(upload.direct_path),
+                            media_key: Some(upload.media_key.to_vec()),
+                            file_sha256: Some(upload.file_sha256.to_vec()),
+                            file_enc_sha256: Some(upload.file_enc_sha256.to_vec()),
+                            file_length: Some(upload.file_length),
+                            mimetype: Some("image/webp".to_string()),
+                            context_info: if expiration > 0 {
+                                whatsapp_rust::buffa::MessageField::some(ci)
+                            } else {
+                                whatsapp_rust::buffa::MessageField::none()
+                            },
+                            ..Default::default()
+                        },
+                    ),
+                    ..Default::default()
+                };
+                client.send_message(destination.clone(), msg).await?;
+                return Ok(());
+            } else {
+                let upload = client
+                    .upload(bytes, MediaType::Document, UploadOptions::default())
+                    .await?;
+                let mut opts = whatsapp_rust::media::DocumentOptions {
+                    mimetype: Some(mime.to_string()),
+                    caption: original_caption,
+                    ..Default::default()
+                };
+                if expiration > 0 {
+                    let ci = wa::ContextInfo {
+                        expiration: Some(expiration),
+                        ..Default::default()
+                    };
+                    opts.context_info = Some(Box::new(ci));
+                }
+                let msg = whatsapp_rust::media::document_message(upload, opts);
+                client.send_message(destination.clone(), msg).await?;
+                return Ok(());
+            }
+        }
+    }
+
+    // 2. Exact message decode from raw protobuf payload
+    if let Some(raw) = &stored.raw_payload
+        && let Ok(raw_bytes) = BASE64_STANDARD.decode(raw)
+        && let Ok(proto_msg) = Message::decode_from_slice(&raw_bytes)
+    {
+        let mut base = proto_msg.get_base_message().clone();
+        if let Some(img) = base.image_message.as_option_mut() {
+            img.view_once = Some(false);
+            if expiration > 0 {
+                img.context_info.get_or_insert_default().expiration = Some(expiration);
+            }
+        } else if let Some(vid) = base.video_message.as_option_mut() {
+            vid.view_once = Some(false);
+            if expiration > 0 {
+                vid.context_info.get_or_insert_default().expiration = Some(expiration);
+            }
+        } else if let Some(aud) = base.audio_message.as_option_mut() {
+            aud.view_once = Some(false);
+            if expiration > 0 {
+                aud.context_info.get_or_insert_default().expiration = Some(expiration);
+            }
+        } else if expiration > 0
+            && let Some(ext) = base.extended_text_message.as_option_mut()
+        {
+            ext.context_info.get_or_insert_default().expiration = Some(expiration);
+        }
+        client.send_message(destination.clone(), base).await?;
+        return Ok(());
+    }
+
+    // 3. Fallback for text messages without raw_payload
+    if let Some(txt) = &stored.text {
+        let msg = if let Some(ctx_info) = &stored.context {
+            let mut context = wa::ContextInfo {
+                stanza_id: ctx_info.stanza_id.clone(),
+                participant: ctx_info.participant.clone(),
+                mentioned_jid: ctx_info.mentioned_jid.clone(),
+                ..Default::default()
+            };
+            if expiration > 0 {
+                context.expiration = Some(expiration);
+            }
+            Message {
+                extended_text_message: whatsapp_rust::buffa::MessageField::some(
+                    wa::message::ExtendedTextMessage {
+                        text: Some(txt.clone()),
+                        context_info: whatsapp_rust::buffa::MessageField::some(context),
+                        ..Default::default()
+                    },
+                ),
+                ..Default::default()
+            }
+        } else if expiration > 0 {
+            let context = wa::ContextInfo {
+                expiration: Some(expiration),
+                ..Default::default()
+            };
+            Message {
+                extended_text_message: whatsapp_rust::buffa::MessageField::some(
+                    wa::message::ExtendedTextMessage {
+                        text: Some(txt.clone()),
+                        context_info: whatsapp_rust::buffa::MessageField::some(context),
+                        ..Default::default()
+                    },
+                ),
+                ..Default::default()
+            }
+        } else {
+            Message {
+                conversation: Some(txt.clone()),
+                ..Default::default()
+            }
+        };
+        client.send_message(destination.clone(), msg).await?;
+        return Ok(());
+    }
+
+    anyhow::bail!("Cannot resend message: no media, payload, or text available")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1254,5 +1590,36 @@ pairing = "code"
 
         let ci_empty = wa::ContextInfo::default();
         assert!(!is_context_view_once(&ci_empty));
+    }
+
+    #[test]
+    fn test_raw_payload_roundtrip_integrity() {
+        use whatsapp_rust::buffa::Message as _;
+
+        let original_msg = Message {
+            conversation: Some("Exact content test payload".to_string()),
+            ..Default::default()
+        };
+
+        let info = MessageInfo {
+            id: "EXACT_TEST_001".to_string(),
+            timestamp: Utc::now(),
+            push_name: "ExactUser".to_string(),
+            source: whatsapp_rust::wacore::types::message::MessageSource {
+                chat: "123456@s.whatsapp.net".parse().unwrap(),
+                sender: "123456@s.whatsapp.net".parse().unwrap(),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+
+        let stored = StoredMessage::from_inbound(&info, &original_msg);
+        assert!(stored.raw_payload.is_some());
+
+        let raw_b64 = stored.raw_payload.unwrap();
+        let decoded_bytes = BASE64_STANDARD.decode(&raw_b64).expect("valid base64");
+        let decoded_msg = Message::decode_from_slice(&decoded_bytes).expect("valid protobuf");
+
+        assert_eq!(decoded_msg.conversation.as_deref(), Some("Exact content test payload"));
     }
 }

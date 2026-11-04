@@ -112,6 +112,8 @@ View Once: {}
                 out.push_str(&format!("\n*Content:*\n{}", text));
             }
 
+            out.push_str(&format!("\n\n_Tip: Use .resend {} to resend this exact message._", item.id));
+
             ctx.reply(&out).await?;
             return Ok(());
         }
